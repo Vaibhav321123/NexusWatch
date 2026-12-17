@@ -1,0 +1,160 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NexusWatch</title><link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+:root{--bg:#0e1420;--side:#0b101a;--card:#151d2c;--ink:#e9eef6;--mute:#8793a6;--line:#232e42;--up:#2fd37f;--down:#ff5d5d;--pend:#6b7688;--acc:#3b82f6;--inset:#0b1424;--chip-on:#1b2740;--pop:#0e1828;--pop-line:#2c3f5e;--onacc:#fff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1100px 480px at 25% -10%,#14394f66,transparent),var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.app{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
+aside{background:var(--side);border-right:1px solid var(--line);padding:22px 14px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+.logo{font-weight:700;font-size:18px;display:flex;align-items:center;gap:10px;padding:0 10px 20px}.logo i{width:11px;height:11px;border-radius:50%;background:var(--up);box-shadow:0 0 12px var(--up)}
+aside a,aside button.nav{display:block;width:100%;text-align:left;padding:10px 12px;border-radius:8px;color:var(--mute);text-decoration:none;background:none;border:0;font:inherit;cursor:pointer}
+aside a:hover,aside button.nav:hover{background:#151d2c}aside a.on{background:#1b2740;color:var(--ink)}
+.me{margin-top:auto;border-top:1px solid var(--line);padding:14px 10px 0;color:var(--mute);font-size:13px}.me b{display:block;color:var(--ink);font-size:14px}
+main{padding:30px 34px 70px;max-width:1100px;width:100%}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px;flex-wrap:wrap}h2{margin:0;font-size:24px}
+button,input,select{font:inherit;color:var(--ink)}
+.btn{padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:#1a2437;cursor:pointer}.btn:hover{background:#202c44}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}.pri:hover{background:#2f6fe0}.dng{color:var(--down)}
+input,select{padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#101828}:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.grid{display:grid;gap:14px;margin-bottom:14px}.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+.lbl{color:var(--mute);font-size:13px;margin-bottom:6px}.big{font-size:28px;font-weight:700;line-height:1.1}.sm{color:var(--mute);font-size:13px;margin-top:4px}
+.cnt{display:flex;gap:26px}.cnt b{font-size:26px;display:block;line-height:1.1}
+.u{color:var(--up)}.d{color:var(--down)}.p{color:var(--pend)}
+.tools{display:flex;gap:10px;margin:18px 0 12px}.tools input{flex:1;min-width:0}
+.list{padding:0;overflow:hidden}.row{display:grid;grid-template-columns:14px minmax(0,1.5fr) 70px minmax(0,1.3fr) 80px;gap:16px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);cursor:pointer}
+.row:last-child{border:0}.row:hover{background:#19233a}.dot{width:12px;height:12px;border-radius:50%;background:var(--pend)}
+.up .dot{background:var(--up);box-shadow:0 0 8px #2fd37f88}.down .dot{background:var(--down);box-shadow:0 0 8px #ff5d5d88}
+.nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sub{color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars{display:flex;gap:2px;height:26px;align-items:flex-end}.bars i{flex:1;min-width:2px;height:100%;border-radius:2px;background:var(--up)}.bars i.f{background:var(--down)}
+.empty{padding:34px;text-align:center;color:var(--mute)}
+.back{color:var(--mute);text-decoration:none;font-size:14px}.chart{width:100%;height:170px;display:block}
+.stats{display:flex;gap:30px;margin-top:12px}.stats div{color:var(--mute);font-size:13px}.stats b{display:block;color:var(--ink);font-size:16px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);font-size:14px}th{color:var(--mute);font-weight:500}tr:last-child td{border:0}
+.tag{padding:2px 9px;border-radius:99px;font-size:12px;background:#2fd37f22;color:var(--up)}.tag.o{background:#ff5d5d22;color:var(--down)}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);width:min(460px,92vw);padding:22px}dialog::backdrop{background:#0008}
+dialog label{display:block;margin:12px 0 4px;color:var(--mute);font-size:13px}dialog input,dialog select{width:100%}
+@media(max-width:800px){.app{grid-template-columns:1fr}aside{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center}.me{margin:0 0 0 auto;border:0;padding:0}.logo{padding:0 10px 0 0}main{padding:20px 14px}
+.g4,.g3,.g2{grid-template-columns:1fr 1fr}.row{grid-template-columns:14px 1fr 70px}.row .bars,.row .iv{display:none}}
+fieldset{border:1px solid var(--line);border-radius:10px;margin:0 0 14px;padding:4px 14px 14px}legend{padding:0 6px;font-weight:600}#sd{width:min(560px,94vw);max-height:90vh;overflow:auto}.logo img{border-radius:8px}
+/* NexusWatch dashboard refresh */
+:root{--bg:#0a101b;--side:#0c1422;--card:#121d2d;--line:#25344b;--acc:#5b9cff;--up:#36d996;--down:#ff667a;--mute:#91a2b9}
+body{background:radial-gradient(900px 420px at 70% -15%,#1c477344,transparent),radial-gradient(700px 380px at 5% 15%,#163c4933,transparent),var(--bg)}
+.app{grid-template-columns:248px minmax(0,1fr)}
+aside{background:linear-gradient(180deg,#0d1727,#0a111d);padding:26px 16px;border-color:#1d2b40}
+.logo{font-size:19px;letter-spacing:.2px;padding-bottom:30px}
+.logo img{filter:drop-shadow(0 5px 12px #3987ff44)}
+aside a,aside button.nav{padding:11px 13px;border-radius:10px;transition:background .18s,color .18s}
+aside a:before{display:inline-block;width:18px;color:#7187a5}
+aside a[href="#/"]:before{content:"◈"} aside a[href="#/incidents"]:before{content:"◉"} aside a[href="#/history"]:before{content:"▥"} aside a[href="#/activity"]:before{content:"≋"}
+aside a.on{background:linear-gradient(90deg,#24436a88,#1a2a40);color:#fff;box-shadow:inset 2px 0 #69a7ff}
+main{max-width:1440px;padding:34px clamp(18px,3.5vw,52px) 76px}
+.top h2{font-size:27px;letter-spacing:-.6px}
+.card{background:linear-gradient(145deg,#152237,#111b2b);border-color:#263750;border-radius:15px;box-shadow:0 10px 30px #00000012}
+.grid{gap:16px;margin-bottom:16px}
+.lbl{text-transform:uppercase;letter-spacing:.09em;font-size:11px;font-weight:700;color:#91a5c0}
+.big{font-size:32px;letter-spacing:-1px}
+.cnt{gap:clamp(16px,3vw,42px);align-items:flex-start}
+.cnt b{font-size:30px;letter-spacing:-1px}
+.btn{border-radius:10px;transition:transform .15s,background .15s,border-color .15s}
+.btn:hover{transform:translateY(-1px);border-color:#45658c}
+.pri{background:linear-gradient(135deg,#3988ff,#2868d9);box-shadow:0 7px 18px #2868d933}
+.tools{margin:20px 0 14px}.tools input{min-height:43px}
+.row{padding:16px 20px;gap:18px;transition:background .15s}
+.row:hover{background:#1b2b43}
+.nm{font-size:14px}.sub{line-height:1.45}
+.bars i{border-radius:4px;background:#36d996}.bars i.f{background:#ff667a}
+.chart{height:210px}
+table{border-collapse:separate;border-spacing:0}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.08em;background:#111b2b}
+td{color:#d4deeb}th,td{padding:13px 15px}
+tr:hover td{background:#ffffff05}
+dialog{border-radius:16px;box-shadow:0 25px 90px #0009}
+input,select{border-radius:10px}
+.me{padding-top:18px}
+.me b{font-size:14px}
+#view>.card.list{margin-top:8px}
+.metric-note{color:var(--mute);font-size:12px;margin-top:8px}
+.history-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 16px}
+.history-toolbar select{min-width:130px}
+.history-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.history-cell{background:#0e1929;border:1px solid #263750;border-radius:12px;padding:15px}
+.history-cell b{display:block;font-size:24px;letter-spacing:-.7px}
+.check-list{max-height:440px;overflow:auto}
+.check-pill{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:4px 9px;font-size:12px;background:#36d99618;color:var(--up)}
+.check-pill.fail{background:#ff667a18;color:var(--down)}
+@media(max-width:900px){.app{grid-template-columns:1fr}aside{position:sticky;z-index:5;top:0;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;padding:12px;gap:4px;border-right:0;border-bottom:1px solid var(--line)}.logo{padding:0 10px 0 0;margin-right:8px}.logo img{width:28px;height:28px}aside a,aside button.nav{width:auto;padding:8px 10px;font-size:13px}.me{margin:0 0 0 auto;border:0;padding:0}.me b{display:none}main{padding:22px 16px 60px}}
+@media(max-width:620px){.history-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.g4,.g3,.g2{grid-template-columns:1fr 1fr}.row{grid-template-columns:12px minmax(0,1fr) 65px;gap:10px;padding:13px}.row .bars,.row .iv{display:none}.cnt{gap:18px}.cnt b{font-size:25px}.top h2{font-size:23px}table{min-width:620px}.list{overflow:auto}.stats{gap:18px;flex-wrap:wrap}}
+@media(max-width:420px){aside{gap:2px}.logo{width:100%;padding-bottom:8px}.me{margin-left:auto}.g4,.g3,.g2{grid-template-columns:1fr 1fr}}
+@media print{aside,.top select,.top .btn,#printReport{display:none!important}.app{display:block}main{padding:0}.card{break-inside:avoid;box-shadow:none}}
+.team-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end}.team-form label{display:block}.team-form input,.team-form select{width:100%}.qr-wrap{display:flex;align-items:center;gap:18px;flex-wrap:wrap}.qr-wrap img{width:220px;height:220px;background:white;padding:8px;border-radius:10px}@media(max-width:700px){.team-form{grid-template-columns:1fr 1fr}}
+[hidden]{display:none!important}
+a.btn{color:var(--ink);text-decoration:none;display:inline-block}
+#ad{width:min(520px,94vw);max-height:90vh;overflow:auto}
+@media print{
+ :root{--bg:#fff;--card:#fff;--ink:#111;--mute:#444;--line:#bbb}
+ body,html{background:#fff!important;color:#111!important}
+ .card,.history-cell{background:#fff!important;border:1px solid #bbb!important;color:#111!important}
+ .lbl,.sub,.sm,.nm,b,h2,h3,td,th,p,.metric-note{color:#111!important}
+ th{background:#eee!important}
+ .u{color:#0a7d45!important}.d{color:#c4262e!important}.p{color:#555!important}
+ table{min-width:0!important}.list{overflow:visible!important}
+}
+.tools2{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 14px}.tools2 .tools{margin:0;display:flex;gap:10px}.tools2 .tools input{min-width:230px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chip{background:var(--card);border:1px solid var(--line);color:var(--mute);border-radius:99px;padding:7px 15px;cursor:pointer;font:inherit}.chip span{margin-left:6px;opacity:.75}.chip:hover{color:var(--ink)}.chip.on{background:var(--chip-on);color:var(--ink);border-color:var(--acc)}
+.attn{padding:14px 18px;margin-bottom:18px}.attn-row{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:14px;align-items:center;padding:11px 6px;border-top:1px solid var(--line);color:inherit;text-decoration:none;border-radius:8px}.attn-row:first-of-type{border-top:0}.attn-row:hover{background:#19233a}
+.attn-dot{width:10px;height:10px;border-radius:50%;background:var(--pend)}.lv3 .attn-dot{background:var(--down)}.lv2 .attn-dot{background:#f2b134}.lv1 .attn-dot{background:var(--acc)}.attn-dot.ok{background:var(--up)}
+.allclear{display:flex;gap:14px;align-items:center;padding:16px 20px;margin-bottom:18px}
+.grp{margin-bottom:20px}.grp-h{display:flex;align-items:center;gap:10px;margin:0 4px 8px}.grp-h b{font-size:15px}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600}.pill.ok{background:#2fd37f22;color:var(--up)}.pill.warn{background:#f2b13433;color:#f2b134}.pill.bad{background:#ff5d5d22;color:var(--down)}.w{color:#f2b134}
+.row.warn .dot{background:#f2b134;box-shadow:0 0 8px #f2b13488}.row.bad .dot{background:var(--down);box-shadow:0 0 8px #ff5d5d88}
+.rec{display:inline-block;background:var(--chip-on);border:1px solid var(--line);border-radius:8px;padding:5px 10px;margin:0 8px 8px 0;font-family:ui-monospace,Consolas,monospace;font-size:13px;word-break:break-all}
+@media(max-width:800px){.row .mid{display:none}}
+@media print{.pill,.rec{color:#111!important;background:#eee!important}}
+.vbar{position:fixed;right:20px;bottom:20px;z-index:60;max-width:430px;display:flex;gap:16px;align-items:center;justify-content:space-between;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:10px;padding:12px 16px;box-shadow:0 8px 30px #0009}.vbar.bad{border-left-color:var(--down)}
+#vd{width:min(480px,94vw)}#vd .chk{display:flex;gap:10px;align-items:center;color:var(--ink);margin:8px 0}#vd .chk input{width:auto}
+@media print{.vbar{display:none!important}}
+.exgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;align-items:end}.exgrid label{display:block;color:var(--mute);font-size:13px;margin-bottom:5px}.exgrid input,.exgrid select{width:100%}
+.codebox{background:var(--inset);border:1px solid var(--line);border-radius:8px;padding:10px 14px;font-family:ui-monospace,Consolas,monospace;font-size:13px;word-break:break-all;margin:8px 0}
+.btnrow{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+@media print{.codebox{background:#eee!important;color:#111!important}}
+</style></head><body><div class="app">
+<aside><div class="logo"><img src="/logo.svg" width="32" height="32" alt="">NexusWatch</div>
+<a href="#/" id="n1">Monitoring</a><a href="#/incidents" id="n2">Incidents</a><a href="#/history" id="n4">History</a><a href="#/locations" id="n9">Locations</a><a href="#/attack" id="n8">Attack watch</a><a href="#/activity" id="n3">Activity log</a><a href="#/reports" id="n6">Reports</a><a href="#/data" id="n7" hidden>Data &amp; backup</a><a href="#/team" id="n5" hidden>Team members</a><button class="nav" id="setBtn">Alert settings</button><button class="nav" id="voiceBtn">Voice alerts</button>
+<div class="me"><b id="who"></b><button class="nav" id="accBtn" style="padding:6px 0">My account</button><button class="nav" id="out" style="padding:6px 0">Sign out</button></div></aside>
+<main id="view"></main></div>
+
+<dialog id="nd"><form id="nf" method="dialog"><h3 style="margin:0 0 4px">New monitor</h3>
+<label>Name</label><input name="name" placeholder="Main website" required>
+<label>What to watch</label><select name="type" id="type"><optgroup label="Availability"><option value="http">Website (HTTP/S)</option><option value="tcp">Server port (TCP)</option><option value="ping">Ping (server or leased line)</option></optgroup><optgroup label="Renewals and changes"><option value="ssl">SSL certificate expiry</option><option value="domain">Domain renewal (expiry date)</option><option value="dns">DNS records (alert when they change)</option></optgroup></select>
+<label id="tl">URL</label><input name="target" id="target" placeholder="https://example.com" required>
+<div id="pw" hidden><label>Port</label><input name="port" type="number" min="1" max="65535"></div>
+<div id="dnsf" hidden><label>Record to watch</label><select name="record"><option value="NS">NS (name servers)</option><option value="MX">MX (mail servers)</option><option value="A">A (IPv4 address)</option><option value="AAAA">AAAA (IPv6 address)</option><option value="TXT">TXT (SPF, DMARC and other text)</option><option value="CNAME">CNAME (alias)</option></select>
+<label>DNS server to ask (optional)</label><input name="resolver" placeholder="For example 8.8.8.8 (empty = this machine's DNS)"></div>
+<div id="warnf" hidden><label>Warn me this many days before it expires</label><input name="warn" value="30, 15, 7, 3, 1"></div>
+<div id="strictf" hidden><label style="display:flex;gap:10px;align-items:flex-start;color:var(--ink)"><input type="checkbox" name="strict" style="width:auto;margin-top:3px" checked><span>Also alert if this machine does not trust the certificate. Untick it for certificates from an internal company CA.</span></label></div>
+<div id="httpf"><label>Expected status codes (optional)</label><input name="expect" placeholder="200, 301 (blank = any status below 400)"><label>Page must contain (optional)</label><input name="keyword" placeholder="Text that should be on the page"></div>
+<label>Mark as down after</label><select name="confirm"><option value="">2 failed checks (default)</option><option value="1">1 failed check</option><option value="3">3 failed checks</option><option value="5">5 failed checks</option></select>
+<label>Check interval</label><select name="interval" id="ivsel"></select>
+<label>Alert emails (comma-separated, blank = default)</label><input name="email" placeholder="oncall@company.com, it-team@company.com">
+<div style="display:flex;gap:8px;margin-top:18px"><button class="btn pri" value="save">Create monitor</button><button class="btn" value="x" formnovalidate>Cancel</button></div></form></dialog>
+
+<dialog id="sd"><form id="sf" method="dialog"><h3 style="margin:0 0 14px">Alert settings</h3><div id="sfields"></div>
+<div id="tmsg" class="sm" role="status" style="margin-bottom:12px"></div>
+<div style="display:flex;gap:8px"><button class="btn pri" value="save">Save</button><button class="btn" value="x" formnovalidate>Close</button></div></form></dialog>
+
+<dialog id="ad"><div><h3 style="margin:0 0 4px">My account</h3><div class="sm" id="acc-who" style="margin-bottom:12px"></div>
+<div id="acc-force" class="card" hidden style="margin-bottom:14px;padding:12px 14px">An administrator set your password. Please choose your own before you continue.</div>
+<div id="acc-force2" class="card" hidden style="margin-bottom:14px;padding:12px 14px">Your role needs two-step login. Set up an authenticator app below to continue.</div>
+<fieldset><legend>Change password</legend><form id="pwf" autocomplete="off"><label>Current password</label><input name="current" type="password" required autocomplete="current-password">
+<label>New password (10 or more characters, a letter and a number)</label><input name="next" type="password" minlength="10" required autocomplete="new-password">
+<label>Repeat the new password</label><input name="again" type="password" required autocomplete="new-password"><button class="btn pri" style="margin-top:12px">Change password</button></form></fieldset>
+<fieldset><legend>Two-step login</legend><div id="tfb"></div></fieldset>
+<fieldset><legend>Where you are signed in</legend><div id="ses"></div><div style="margin-top:10px"><button type="button" class="btn" id="ses-others">Sign out other sessions</button> <button type="button" class="btn dng" id="ses-all">Sign out everywhere</button></div></fieldset><div id="acc-msg" class="sm" role="status" style="margin-bottom:12px"></div>
+<button type="button" class="btn" id="acc-close">Close</button></div></dialog>
+<div class="vbar" id="vbar" hidden role="alert"></div>
+<dialog id="vd"><div><h3 style="margin:0 0 4px">Voice alerts</h3><div class="sm" style="margin-bottom:10px">Speaks out loud in this browser when something goes down or an alert fires. Keep this page open on a screen with speakers, such as a monitoring display.</div>
+<label class="chk"><input type="checkbox" id="v-on"> Turn on voice alerts in this browser</label>
+<fieldset><legend>Announce</legend><label class="chk"><input type="checkbox" id="v-down"> A monitor goes down (with a siren)</label><label class="chk"><input type="checkbox" id="v-up"> A monitor recovers</label><label class="chk"><input type="checkbox" id="v-expiry"> Certificate or domain expiry warnings</label><label class="chk"><input type="checkbox" id="v-dns"> DNS record changes</label></fieldset>
+<label>While a monitor is still down, repeat</label><select id="v-rep"><option value="0">Do not repeat</option><option value="30">Every 30 seconds</option><option value="60">Every minute</option><option value="300">Every 5 minutes</option></select>
+<label>Volume</label><input type="range" id="v-vol" min="0.1" max="1" step="0.1"><label>Voice</label><select id="v-voice"></select>
+<div style="display:flex;gap:8px;margin-top:16px"><button type="button" class="btn pri" id="v-test">Test voice</button><button type="button" class="btn" id="v-close">Close</button></div><div class="sm" id="v-msg" role="status" style="margin-top:10px"></div></div></dialog>
+<link rel="stylesheet" href="/ux.css"><script src="/app.js" defer></script><script src="/ux.js" defer></script><script src="/attack.js" defer></script><script src="/locations.js" defer></script></body></html>

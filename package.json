@@ -1,0 +1,29 @@
+{
+  "name": "nexuswatch",
+  "version": "3.5.0",
+  "description": "NexusWatch: self-hosted uptime monitoring with Microsoft 365 email, Telegram, WhatsApp, SMS and webhook alerts",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "create-admin": "node server.js --create-admin",
+    "test": "node --test test/*.test.js",
+    "check": "node --check server.js && node --check db.js && node --check export.js && node --check security.js && node --check netguard.js && node --check attackwatch.js && node --check agent.js && node --check public/app.js && node --check public/ux.js && node --check public/attack.js && node --check public/locations.js && node --check public/login.js && node --check public/login-fx.js && node --check test/helpers.js && node --check test/fake-dns.js && for f in test/*.test.js; do node --check \"$f\" || exit 1; done",
+    "restore": "node server.js --restore"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "archiver": "^7.0.1",
+    "express": "^4.19.2",
+    "nodemailer": "^10.6.7",
+    "qrcode": "^1.5.4"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^13.2.0"
+  },
+  "overrides": {
+    "glob": "^14.0.9",
+    "minimatch": "^11.0.12"
+  }
+}
