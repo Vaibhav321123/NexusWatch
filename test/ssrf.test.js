@@ -60,11 +60,6 @@ test('TCP, SSL and ping monitors: the same targets are refused', async () => {
   assert.equal((await admin.get('/api/monitors')).data.length, 0);
 });
 
-test('a DNS monitor may not use a metadata address as its DNS server', async () => {
-  for (const resolver of ['169.254.169.254', '169.254.169.254:53', '8.8.8.8, 169.254.169.254']) { const r = await admin.post('/api/monitors', { name: 'd', type: 'dns', target: 'example.test', record: 'A', resolver }); assert.equal(r.status, 400, resolver); }
-  assert.equal((await admin.post('/api/monitors', { name: 'd', type: 'dns', target: 'example.test', record: 'A', resolver: '10.0.0.53' })).status, 200, 'an internal DNS server is fine');
-});
-
 test('internal addresses stay allowed', async () => {
   const ok = [{ type: 'http', target: 'http://10.0.0.5/' }, { type: 'http', target: 'http://192.168.1.10:8080/health' }, { type: 'http', target: 'http://[fd00::1]/' }, { type: 'http', target: `http://127.0.0.1:${webPort}/ok` }, { type: 'http', target: 'http://internal.test/' }, { type: 'http', target: 'http://localhost:9/' },
     { type: 'tcp', target: '172.16.0.1', port: 22 }, { type: 'tcp', target: '10.1.2.3', port: 5432 }, { type: 'tcp', target: 'internal.test', port: 25 }, { type: 'tcp', target: '192.168.0.2', port: 8443 }, { type: 'ping', target: '10.0.0.1' }];

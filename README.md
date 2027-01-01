@@ -1,4 +1,4 @@
-# NexusWatch v3.10.0
+# NexusWatch v3.12.0
 
 Self-hosted monitoring for websites, servers and leased lines, plus SSL certificate expiry, domain renewal and DNS change alerts. Email alerts through Microsoft 365 (many recipients), Telegram, WhatsApp, SMS and webhooks (Teams, Slack). Dashboard, history, reports, team accounts with roles, and optional two-step login.
 
@@ -22,21 +22,19 @@ Environment variables:
 - NEXUSWATCH_SQLITE=builtin: use Node's built-in SQLite instead of better-sqlite3 (needs Node 22.13 or newer).
 
 ## Certificates, domains and DNS changes
-Certificate and domain checks come with each website. DNS record monitors are added from New monitor. All use the same alert channels.
+Certificate and domain checks come with each website. DNS records (NS, MX, A, AAAA, TXT, CNAME) are watched for every website too, every 30 minutes; A and AAAA changes are recorded without an alert. All use the same alert channels.
 
 | Monitor | What it does | Alerts |
 |---|---|---|
 | SSL certificate expiry | Automatic for every HTTPS website, and for TCP monitors on ports 443, 465, 636, 853, 993, 995 and 8443. Read every 6 hours. | Warnings at 30, 15, 7, 3 and 1 days (editable per monitor), one per step, and a "renewed" notice. An expired or untrusted certificate is a separate warning, not a DOWN alert. |
 | Domain renewal | Automatic for every website and TCP monitor with a public domain name. Asks the registry (RDAP, through rdap.org) once a day. | Same warning steps as certificates, and a renewed notice. |
-| DNS records | Looks up NS, MX, A, AAAA, TXT or CNAME records. The first lookup is the starting point and sends nothing. | One alert when the list changes, naming what was removed and added; the new list becomes the starting point. Removing every record also alerts. |
 
 Things to know:
 - The full certificate chain is always checked. For certificates from an internal company CA, start the service with NODE_EXTRA_CA_CERTS=/path/to/company-root-ca.pem so they are trusted.
 - Each certificate page shows who issued it, the dates, the names it covers and its fingerprint. An alert is sent if the issuer changes unexpectedly.
 - Domain expiry needs the registry to offer RDAP. About 1,200 domain endings do; some country domains do not. For those, no domain countdown is shown and no alert is sent. It needs outbound HTTPS to rdap.org.
-- DNS answers are cached by the DNS server that gives them, so a name-server change can take hours to show. To see changes sooner, put your own DNS server's IP in the "DNS server to ask" field.
+- DNS answers are cached by the DNS server that gives them, so a name-server change can take hours to show.
 - Lookup failures are reported as a "DNS problem" after 2 in a row (by default). They are not counted as downtime.
-- DNS check intervals: 5 minutes to 6 hours (default 10 minutes).
 - The starting point for DNS records and the "already warned" state are written to the event log, so a crash does not cause repeat alerts.
 
 ## Voice alerts
@@ -111,7 +109,7 @@ Past about 400 days, the oldest months leave the database for archive/ (about 5 
 - Hourly detail is kept for 31 days and daily detail for 366 days (UTC days).
 
 ## Editing a monitor
-Open a monitor and press **Edit**. Everything you chose when creating it can be changed: name, address, port, expected status codes, page keyword, DNS record and server, warning days, failure count, check interval and the alert emails. Only the type (website, TCP, ping, ...) cannot change. The edit is validated exactly like a new monitor (a bad address, a cloud-metadata address or an invalid email is refused and nothing changes), the history is kept, and the monitor is checked again at once. If the address changes, its failure count and DNS baseline start fresh.
+Open a monitor and press **Edit**. Everything you chose when creating it can be changed: name, address, port, expected status codes, page keyword, warning days, failure count, check interval and the alert emails. Only the type (website, TCP, ping, ...) cannot change. The edit is validated exactly like a new monitor (a bad address, a cloud-metadata address or an invalid email is refused and nothing changes), the history is kept, and the monitor is checked again at once. If the address changes, its failure count and DNS baseline start fresh.
 
 ## Regional checks: public probe network and the world map
 **Locations** now has two ways to check your sites from other parts of the world:

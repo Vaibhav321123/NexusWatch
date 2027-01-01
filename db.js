@@ -7,6 +7,7 @@ const SCHEMA_VERSION = 1;
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS invites (email TEXT PRIMARY KEY, token_hash TEXT NOT NULL, exp INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS users (email TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL,
   must_change INTEGER NOT NULL DEFAULT 0, totp_on INTEGER NOT NULL DEFAULT 0, totp TEXT, totp_pending TEXT, created_at INTEGER, totp_last INTEGER);
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, exp INTEGER NOT NULL, created_at INTEGER, last_used INTEGER, ip TEXT, ua TEXT);
@@ -284,7 +285,7 @@ function importLegacy(store, dir, log = () => {}) {
     if (e.type === 'incident_open') { if (!inc.has(e.id)) inc.set(e.id, { id: e.id, mid: e.mid, name: e.name, start: e.t, end: null, reason: e.reason }); continue; }
     if (e.type === 'incident_close') { const x = inc.get(e.id); if (x && !x.end) x.end = e.t; continue; }
     if (e.t <= since || !e.mid) continue; const s = states[e.mid] ||= {};
-    if (e.type === 'dns_baseline' || e.type === 'dns_change') { s.baseline = e.records; if (e.type === 'dns_change') s.lastChange = { t: e.t, added: e.added, removed: e.removed }; }
+    if (e.type === 'dns_baseline' || e.type === 'dns_change') { if (e.known) s.dns = { ...s.dns, baseline: e.records, known: e.known, ...(e.type === 'dns_change' ? { lastChange: { t: e.t, added: e.added, removed: e.removed } } : {}) }; else s.baseline = e.records; }
     else if (e.type === 'expiry_alert') s.alertedAt = Math.min(e.threshold, s.alertedAt ?? Infinity); else if (e.type === 'expiry_renewed') delete s.alertedAt; else if (e.type === 'cert_issuer_changed') s.issuer = e.to;
   }
   const ids = new Set((cfg?.monitors || []).map(m => m.id)); for (const id of Object.keys(states)) if (!ids.has(id)) delete states[id];

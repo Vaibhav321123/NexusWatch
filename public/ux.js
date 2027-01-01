@@ -49,7 +49,7 @@ async function load(){try{const[mr,ir]=await Promise.all([fetch('/api/monitors')
  ms.forEach(m=>{if(m.paused)return;
   for(const [k,i] of [['SSL certificate',m.ssl],['Domain',m.domain]]){if(!i?.expires)continue;const d=Math.floor((i.expires-Date.now())/864e5);
   if(d<=30)out.push({k:'x'+m.id+':'+k+':'+d,c:'Expiry',t:`${k} for ${m.name} ${d<0?'has expired':'expires in '+d+' day'+(d===1?'':'s')}`,s:m.target,ts:null,h:'#/m/'+m.id,lv:d<=7?2:1})}
-  if(m.lastChange&&Date.now()-m.lastChange.t<6048e5)out.push({k:'c'+m.id+m.lastChange.t,c:'DNS change',t:`${m.record||'DNS'} records for ${m.target} changed`,s:ago(m.lastChange.t),ts:m.lastChange.t,h:'#/m/'+m.id,lv:1})});
+  const c=m.dns?.lastChange;if(c&&Date.now()-c.t<6048e5)out.push({k:'c'+m.id+c.t,c:'DNS change',t:`DNS records for ${m.name} changed`,s:ago(c.t),ts:c.t,h:'#/m/'+m.id,lv:1})});
  ns=out.sort((a,b)=>(b.lv>0)-(a.lv>0)||(b.ts||Date.now())-(a.ts||Date.now()));err=false}catch{err=true}draw()}
 function draw(){const r=rd(),u=ns.filter(n=>!r.has(n.k)).length,b=$('#tbn');b.hidden=!u;b.textContent=u>99?'99+':u;
  const p=$('#np');if(p.hidden)return;

@@ -17,12 +17,12 @@ after(async () => { await live.close(); await h.closeServer(tls); await srv.stop
 const tcp = (o = {}) => ({ name: 'Mail server', type: 'tcp', target: '127.0.0.1', port: live.port, ...o });
 
 test('creation is refused for missing or invalid input', async () => {
-  const bad = [[{ name: '' }, /name/i], [{ name: '   ' }, /name/i], [{ type: 'smtp' }, /type/i], [{ type: 'dns', target: 'example.test', port: undefined }, /DNS record/i],
+  const bad = [[{ name: '' }, /name/i], [{ name: '   ' }, /name/i], [{ type: 'smtp' }, /type/i], [{ type: 'dns', target: 'example.test', port: undefined }, /type/i],
     [{ port: undefined }, /port/i], [{ port: 70000 }, /port/i], [{ port: 0 }, /port/i], [{ email: 'not-an-email' }, /email/i], [{ email: 'ok@example.test, broken' }, /email/i],
     [{ target: 'bad host!' }, /not valid/i], [{ target: '' }, /not valid/i], [{ type: 'http', target: 'http://169.254.169.254/latest/meta-data/', port: undefined }, /not allowed/i], [{ target: '169.254.169.254' }, /not allowed/i],
     [{ type: 'ssl', target: 'example.test', port: undefined }, /type/i], [{ type: 'domain', target: 'example.test', port: undefined }, /type/i],
     [{ warn: '0' }, /Warning days/i], [{ warn: '1,2,3,4,5,6,7,8,9' }, /Warning days/i],
-    [{ type: 'dns', target: 'example.test', port: undefined, record: 'SOA' }, /DNS record/i], [{ type: 'dns', target: 'example.test', port: undefined, record: 'A', resolver: 'not-an-ip' }, /DNS server/i]];
+  ];
   for (const [patch, re] of bad) { const r = await admin.post('/api/monitors', tcp(patch)); assert.equal(r.status, 400, JSON.stringify(patch)); assert.match(r.data.error, re, JSON.stringify(patch)); }
   assert.equal((await admin.get('/api/monitors')).data.length, 0, 'nothing was created by the bad requests');
 });
@@ -45,10 +45,8 @@ test('addresses are tidied: https is added, ports and www are handled, intervals
   const mk = async b => { const r = await admin.post('/api/monitors', b); assert.equal(r.status, 200, JSON.stringify(b) + r.text); return r.data; };
   const web = await mk({ name: 'Site', type: 'http', target: 'site.invalid', interval: 12345 });
   assert.equal(web.target, 'https://site.invalid'); assert.equal(web.interval, 300);
-  const dns = await mk({ name: 'Records', type: 'dns', target: 'https://Example.Invalid/', record: 'MX', resolver: '127.0.0.1:9' });
-  assert.equal(dns.target, 'example.invalid'); assert.equal(dns.record, 'MX'); assert.equal(dns.resolver, '127.0.0.1:9');
   const long = await mk(tcp({ name: 'x'.repeat(200) })); assert.equal(long.name.length, 80);
-  for (const m of [web, dns, long]) await admin.del('/api/monitors/' + m.id);
+  for (const m of [web, long]) await admin.del('/api/monitors/' + m.id);
 });
 
 test('pause, resume, edit and delete', async () => {

@@ -129,11 +129,10 @@ a.btn{color:var(--ink);text-decoration:none;display:inline-block}
 
 <dialog id="nd"><form id="nf" method="dialog"><h3 style="margin:0 0 4px">New monitor</h3>
 <label>Name</label><input name="name" placeholder="Main website" required>
-<label>What to watch</label><select name="type" id="type"><optgroup label="Availability"><option value="http">Website (HTTP/S)</option><option value="tcp">Server port (TCP)</option><option value="ping">Ping (server or leased line)</option></optgroup><optgroup label="Renewals and changes"><option value="dns">DNS records (alert when they change)</option></optgroup></select>
+<label>What to watch</label><select name="type" id="type"><optgroup label="Availability"><option value="http">Website (HTTP/S)</option><option value="tcp">Server port (TCP)</option><option value="ping">Ping (server or leased line)</option></optgroup></select>
 <label id="tl">URL</label><input name="target" id="target" placeholder="https://example.com" required>
 <div id="pw" hidden><label>Port</label><input name="port" type="number" min="1" max="65535"></div>
-<div id="dnsf" hidden><label>Record to watch</label><select name="record"><option value="NS">NS (name servers)</option><option value="MX">MX (mail servers)</option><option value="A">A (IPv4 address)</option><option value="AAAA">AAAA (IPv6 address)</option><option value="TXT">TXT (SPF, DMARC and other text)</option><option value="CNAME">CNAME (alias)</option></select>
-<label>DNS server to ask (optional)</label><input name="resolver" placeholder="For example 8.8.8.8 (empty = this machine's DNS)"></div>
+
 <div id="warnf" hidden><label>Warn me this many days before it expires</label><input name="warn" value="30, 15, 7, 3, 1"></div>
 <div id="httpf"><label>Expected status codes (optional)</label><input name="expect" placeholder="200, 301 (blank = any status below 400)"><label>Page must contain (optional)</label><input name="keyword" placeholder="Text that should be on the page"></div>
 <label>Mark as down after</label><select name="confirm"><option value="">2 failed checks (default)</option><option value="1">1 failed check</option><option value="3">3 failed checks</option><option value="5">5 failed checks</option></select>

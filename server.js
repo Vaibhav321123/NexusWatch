@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), net = require('net'), http = r
 const { execFile } = require('child_process');
 const nodemailer = require('nodemailer');
 const QRCode = require('qrcode');
-const dns = require('dns'), tlsMod = require('tls');
+const dns = require('dns'), tlsMod = require('tls'), DW = require('./dnswatch');
 const zlib = require('zlib'), { pipeline } = require('stream/promises');
 const archiver = require('archiver');
 const { createStore, importLegacy, restoreFromBackup, listBackups, pruneBackups, ymd } = require('./db');
@@ -188,7 +188,6 @@ async function checkPing(m) {
   });
 }
 // ---------- certificate, domain-renewal and DNS-change checks ----------
-const DNS_TYPES = ['NS', 'MX', 'A', 'AAAA', 'TXT', 'CNAME'];
 const splitHostPort = t => { const x = /^(.+?)(?::(\d{1,5}))?$/.exec(t); return [x[1], Number(x[2]) || 443]; };
 async function checkSsl(m) { // connects, reads the certificate and counts the days left. Checks the chain too when "strict" is on.
   const [host, port] = splitHostPort(m.target); let a; try { a = (await guard.resolveAllowed(host))[0]; } catch (e) { return { ok: false, ms: null, err: errCode(e) }; }
@@ -229,17 +228,7 @@ async function checkDomain(m) {
     return daysLeft < 0 ? { ok: false, ms, err: 'domain expired', info } : { ok: true, ms, err: '', info };
   } catch (e) { return { ok: false, soft: true, ms: null, err: e.name === 'TimeoutError' ? 'lookup timeout' : String(e.message || 'error').slice(0, 60) }; } // a failed lookup is not an outage: it is skipped, not counted
 }
-const DNS_FN = { NS: 'resolveNs', MX: 'resolveMx', A: 'resolve4', AAAA: 'resolve6', TXT: 'resolveTxt', CNAME: 'resolveCname' }, dot = x => String(x).toLowerCase().replace(/\.$/, '');
-const DNS_NORM = { NS: a => a.map(dot), MX: a => a.map(x => `${x.priority} ${dot(x.exchange)}`), A: a => a, AAAA: a => a.map(x => x.toLowerCase()), TXT: a => a.map(x => x.join('')), CNAME: a => a.map(dot) };
-async function checkDns(m) { // looks the records up and lists them in a fixed order, so two lookups can be compared
-  const t0 = Date.now(), rs = new dns.promises.Resolver({ timeout: 4000, tries: 2 });
-  if (m.resolver) { try { rs.setServers(list(m.resolver)); } catch { return { ok: false, ms: null, err: 'bad resolver' }; } }
-  try { const records = DNS_NORM[m.record](await rs[DNS_FN[m.record]](m.target)).sort(); return { ok: true, ms: Date.now() - t0, err: '', info: { kind: 'dns', record: m.record, records } }; }
-  catch (e) { // "no such records" is an answer (records removed), not a failure of the lookup itself
-    if (e.code === 'ENODATA' || e.code === 'ENOTFOUND') return { ok: true, ms: Date.now() - t0, err: '', info: { kind: 'dns', record: m.record, records: [], note: e.code === 'ENOTFOUND' ? 'Domain not found' : 'No such records' } };
-    return { ok: false, ms: null, err: e.code || 'error', issue: 'dns' }; }
-}
-const checkers = { http: checkHttp, tcp: checkTcp, ping: checkPing, ssl: checkSsl, domain: checkDomain, dns: checkDns };
+const checkers = { http: checkHttp, tcp: checkTcp, ping: checkPing, ssl: checkSsl, domain: checkDomain };
 
 // ---------- certificate and domain renewal, automatically for every website ----------
 const TLS_PORTS = [443, 465, 636, 853, 993, 995, 8443];
@@ -250,6 +239,26 @@ function endpoint(m) { // the host a monitor watches, and the port its certifica
   try { const u = new URL(m.target); return { host: u.hostname.replace(/^\[|\]$/g, ''), port: u.protocol === 'https:' ? Number(u.port) || 443 : null }; } catch { return null; }
 }
 const hasDomain = h => h.includes('.') && !net.isIP(h) && !/\.(local|localhost|internal|lan|home|corp|intranet|localdomain|test|invalid|example)$/.test(h);
+async function watchDns(m, host) {
+  const s = S[m.id], live = () => S[m.id] === s && cfg.monitors.includes(m), zone = s.domain?.info?.domain?.toLowerCase() || bare(host);
+  const c = s.dns ||= {}; c.at = Date.now();
+  const resolver = new dns.promises.Resolver({ timeout: 4000, tries: 2 }), look = () => DW.lookupAll(resolver, host, zone);
+  let now = await look(); if (!live() || s.dns !== c || !now.types.length) return;
+  let d = DW.compare(c, now);
+  if (d.added.length || d.removed.length) { // a change must be seen twice in a row
+    await sleep(3000); const again = await look(); if (!live() || s.dns !== c) return;
+    if (JSON.stringify(again) !== JSON.stringify(now)) return;
+  }
+  const first = !c.baseline, t = Date.now();
+  Object.assign(c, { baseline: d.baseline, known: d.known });
+  if (first) logEvent({ type: 'dns_baseline', mid: m.id, name: m.name, records: d.baseline, known: d.known, detail: `${d.baseline.length} DNS record(s) noted as the starting point` });
+  else if (d.added.length || d.removed.length) {
+    logEvent({ type: 'dns_change', mid: m.id, name: m.name, record: 'DNS', added: d.added, removed: d.removed, records: d.baseline, known: d.known, detail: `DNS changed: ${d.added.length} added, ${d.removed.length} removed` });
+    if (d.alert) { c.lastChange = { t, added: d.added, removed: d.removed };
+      notify(m, `[${NAME}] DNS records changed: ${m.name}`, `DNS records for ${host} changed at ${new Date(t).toLocaleString()}.\nRemoved: ${d.removed.join(', ') || 'none'}\nAdded: ${d.added.join(', ') || 'none'}`); }
+  }
+  saveStats();
+}
 let rdapQueue = Promise.resolve(); // one registry lookup at a time
 async function refreshExpiry(m, certBad) {
   const e = endpoint(m), s = S[m.id]; if (!e || !s) return;
@@ -268,6 +277,8 @@ async function refreshExpiry(m, certBad) {
     saveStats();
   }
   const d = bare(e.host);
+  if (hasDomain(e.host) && (!s.dns || now - (s.dns.at || 0) > 18e5)) await watchDns(m, e.host);
+  if (!live()) return;
   if (hasDomain(d) && (!s.domain || now - (s.domain.at || 0) > (s.domain.failed ? 36e5 : DAYMS))) {
     const c = s.domain ||= {}; c.at = now;
     const job = rdapQueue.then(() => checkDomain({ target: d })); rdapQueue = job.catch(() => {});
@@ -279,21 +290,23 @@ async function refreshExpiry(m, certBad) {
 }
 // The separate SSL and Domain monitors of earlier versions are folded into website monitors, once, at start.
 function mergeExpiryMonitors() {
-  const old = cfg.monitors.filter(m => m.type === 'ssl' || m.type === 'domain'); if (!old.length) return;
+  const old = cfg.monitors.filter(m => ['ssl', 'domain', 'dns'].includes(m.type)); if (!old.length) return;
   for (const m of old) {
-    const kind = m.type, [host, port] = kind === 'ssl' ? splitHostPort(m.target) : [m.target, 443], p = S[m.id] || {};
-    const carry = { info: p.info, expDate: p.expDate, alertedAt: p.alertedAt, lastRemind: p.lastRemind, issuer: p.issuer };
+    const kind = m.type, [host, port] = kind === 'ssl' ? splitHostPort(m.target) : [m.target, 443], p = S[m.id] || {}, rec = m.record;
+    const carry = kind === 'dns' ? (p.baseline && rec ? { baseline: p.baseline.map(v => `${rec} ${v}`), known: [rec], lastChange: p.lastChange && { t: p.lastChange.t, added: p.lastChange.added.map(v => `${rec} ${v}`), removed: p.lastChange.removed.map(v => `${rec} ${v}`) } } : {})
+      : { info: p.info, expDate: p.expDate, alertedAt: p.alertedAt, lastRemind: p.lastRemind, issuer: p.issuer };
+    delete m.record; delete m.resolver;
     for (const i of incidents.filter(x => x.mid === m.id && !x.end)) { i.end = Date.now(); store.closeIncident(i.id, i.end); }
-    const site = cfg.monitors.find(x => { const e = endpoint(x); return e && bare(e.host) === bare(host) && (kind === 'domain' || e.port === port); });
+    const site = cfg.monitors.find(x => { const e = endpoint(x); return e && bare(e.host) === bare(host) && (kind !== 'ssl' || e.port === port); });
     if (site) {
       site.email = [...new Set([...list(site.email), ...list(m.email)])].join(', '); if (m.warn && !site.warn) site.warn = m.warn;
-      ensure(site)[kind] = carry; cfg.monitors = cfg.monitors.filter(x => x !== m); delete S[m.id];
+      { const st = ensure(site); st[kind] = kind === 'dns' && st.dns?.baseline ? { ...st.dns, baseline: [...new Set([...st.dns.baseline, ...(carry.baseline || [])])], known: [...new Set([...st.dns.known, ...(carry.known || [])])] } : carry; } cfg.monitors = cfg.monitors.filter(x => x !== m); delete S[m.id];
     } else {
-      const web = kind === 'domain' || port === 443 || port === 8443;
+      const web = kind !== 'ssl' || port === 443 || port === 8443;
       Object.assign(m, web ? { type: 'http', target: `https://${host}${port === 443 ? '' : ':' + port}`, port: null } : { type: 'tcp', target: host, port });
       delete m.strict; delete S[m.id]; Object.assign(ensure(m), { [kind]: carry });
     }
-    logEvent({ type: 'monitor_merged', name: m.name, detail: `The ${kind === 'ssl' ? 'SSL certificate' : 'domain renewal'} monitor is now part of ${site ? site.name : 'a website or port monitor'}` });
+    logEvent({ type: 'monitor_merged', name: m.name, detail: `The ${{ ssl: 'SSL certificate', domain: 'domain renewal', dns: 'DNS records' }[kind]} monitor is now part of ${site ? site.name : 'a website or port monitor'}` });
   }
   saveCfg(); saveStats();
 }
@@ -419,16 +432,6 @@ function processInfo(m, s, info, t) {
         notify(m, `[${NAME}] ${what} ${when}: ${m.name}`, `${m.name} (${m.target}) ${when} (${date}).` + (info.issuer ? `\nIssuer: ${info.issuer}` : '') + (info.registrar ? `\nRegistrar: ${info.registrar}` : '') + '\nRenew it before it expires to avoid an outage.', info.daysLeft <= 3, `NexusWatch alert. ${what} for ${m.name} ${when}.`); }
       else if (info.daysLeft <= 3 && t - (s.lastRemind || 0) >= DAYMS) { s.lastRemind = t; // still not renewed: remind once a day
         notify(m, `[${NAME}] REMINDER, ${what} ${dayText(info.daysLeft)}: ${m.name}`, `${m.name} (${m.target}) ${dayText(info.daysLeft)} (${date}). It has still not been renewed.`, true, `NexusWatch reminder. ${what} for ${m.name} ${dayText(info.daysLeft)}.`); } }
-  } else if (info.kind === 'dns') {
-    const cur = info.records;
-    if (s.baseline === undefined) { s.baseline = cur; logEvent({ type: 'dns_baseline', mid: m.id, name: m.name, records: cur, detail: `${cur.length} ${m.record} record(s) noted as the starting point` }); return; }
-    const added = cur.filter(x => !s.baseline.includes(x)), removed = s.baseline.filter(x => !cur.includes(x));
-    if (added.length || removed.length) {
-      s.lastChange = { t, added, removed }; s.baseline = cur;
-      logEvent({ type: 'dns_change', mid: m.id, name: m.name, record: m.record, added, removed, records: cur, detail: `${m.record} changed: ${added.length} added, ${removed.length} removed` });
-      notify(m, `[${NAME}] DNS ${m.record} records changed: ${m.target}`, `The ${m.record} records for ${m.target} changed at ${new Date(t).toLocaleString()}.\nRemoved: ${removed.join(', ') || 'none'}\nAdded: ${added.join(', ') || 'none'}\nNow: ${cur.join(', ') || 'no records'}`);
-      saveStats();
-    }
   }
 }
 const CHECK_CONCURRENCY = Math.max(1, Math.floor(Number(process.env.CHECK_CONCURRENCY)) || 20); // scheduled checks running at once
@@ -436,7 +439,7 @@ async function run(m) {
   running.add(m.id);
   try { await runCheck(m); } catch (e) { console.error('check crashed:', m.name, e.message); } finally { running.delete(m.id); } // a crash can no longer freeze a monitor
 }
-const tgtOf = m => `${m.type === 'dns' ? 'DNS ' + m.record : m.type.toUpperCase()} ${m.target}${m.type === 'tcp' ? ':' + m.port : ''}`;
+const tgtOf = m => `${m.type.toUpperCase()} ${m.target}${m.type === 'tcp' ? ':' + m.port : ''}`;
 function goDown(m, s, t, err, note = '') { // the monitor is down: open the incident and alert
   s.status = 'down'; s.since = t; HOLD.delete(m.id);
   const inc = { id: t.toString(36) + crypto.randomBytes(2).toString('hex'), mid: m.id, name: m.name, start: t, end: null, reason: err };
@@ -460,10 +463,6 @@ async function runCheck(m) {
   const s = ensure(m);
   let r = await checkers[m.type](m);
   if (!r.ok && !r.soft && !r.issue && ['http', 'tcp', 'ping'].includes(m.type)) { await sleep(2000); const r2 = await checkers[m.type](m); if (r2.ok) r = r2; } // one quick re-check before a failure counts
-  if (r.ok && m.type === 'dns' && r.info && s.baseline !== undefined && JSON.stringify(r.info.records) !== JSON.stringify(s.baseline)) { // a DNS change must be seen twice in a row
-    await sleep(3000); const r2 = await checkers.dns(m);
-    if (!r2.ok || JSON.stringify(r2.info.records) !== JSON.stringify(r.info.records)) r = { ...r, info: { ...r.info, records: s.baseline } };
-  }
   const t = Date.now();
   if (r.soft) { s.lastCheck = t; s.note = r.err; return; }
   s.note = undefined;
@@ -475,7 +474,7 @@ async function runCheck(m) {
   applyCheck(m.id, { t, ok: r.ok, ms: r.ms, err: r.err });
   if (r.probe) { try { store.addProbe(m.id, t, r.ok, r.ms, { ...r.probe, err: r.err }); } catch (e) { console.error('probe not saved:', e.message); } }
   if (r.info) { s.info = r.info; processInfo(m, s, r.info, t); }
-  const prev = s.status, tgt = `${m.type === 'dns' ? 'DNS ' + m.record : m.type.toUpperCase()} ${m.target}${m.type === 'tcp' ? ':' + m.port : ''}`;
+  const prev = s.status, tgt = `${m.type.toUpperCase()} ${m.target}${m.type === 'tcp' ? ':' + m.port : ''}`;
   if (r.ok) {
     s.fails = 0; if (HOLD.has(m.id)) dismissHold(m, t);
     if (prev !== 'up') {
@@ -653,6 +652,25 @@ app.use((req, res, next) => {
 const pub = f => (req, res) => res.sendFile(path.join(__dirname, 'public', f));
 app.get(['/logo.svg', '/favicon.svg'], pub('logo.svg'));
 app.get('/login', pub('login.html')); app.get('/login.js', pub('login.js')); app.get('/login-fx.js', pub('login-fx.js')); app.get('/login-fx.css', pub('login-fx.css'));
+app.get('/invite', pub('invite.html')); app.get('/invite.js', pub('invite.js'));
+// ---- invitations: a single-use link, valid for 24 hours, in which the new member chooses a password. Only a hash of it is stored. ----
+const INVITE_MS = 24 * 36e5, tokenHash = t => require('crypto').createHash('sha256').update(String(t)).digest('hex');
+async function sendInvite(req, u) {
+  const token = require('crypto').randomBytes(32).toString('hex');
+  store.run('INSERT OR REPLACE INTO invites(email,token_hash,exp) VALUES(?,?,?)', u.email, tokenHash(token), Date.now() + INVITE_MS);
+  const base = String(process.env.PUBLIC_URL || req.headers.origin || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  await sendEmail([u.email], `You are invited to ${NAME}`, `Hello ${u.name},\n\n${who(req)} created a ${NAME} account for you.\n\nChoose your password here:\n${base}/invite#${token}\n\nThe link works once and expires in 24 hours. Then sign in with ${u.email}.\nIf you did not expect this, ignore this message.`);
+}
+app.post('/api/invite/accept', ah(async (req, res) => {
+  const bad = () => res.status(400).json({ error: 'This invitation link has expired or was already used. Ask your administrator to send a new one.' });
+  const password = String(req.body?.password || ''), hash = tokenHash(req.body?.token || '');
+  const row = store.get('SELECT email,exp FROM invites WHERE token_hash=?', hash);
+  const u = row && row.exp > Date.now() && cfg.users.find(x => x.email === row.email); if (!u) return bad();
+  if (!sec.passwordOk(password)) return res.status(400).json({ error: 'The password needs at least 10 characters with a letter and a number.' });
+  store.run('DELETE FROM invites WHERE token_hash=?', hash); // used up before the slow hashing, so it cannot be used twice
+  u.hash = await sec.hashPassword(password); u.salt = ''; u.mustChange = false; saveCfg();
+  logEvent({ type: 'invite_accepted', email: u.email }); res.json({ ok: true });
+}));
 app.get('/', (req, res) => sess(req) ? pub('index.html')(req, res) : res.redirect('/login'));
 app.get('/app.js', (req, res) => sess(req) ? pub('app.js')(req, res) : res.status(401).end());
 app.get('/ux.js', (req, res) => sess(req) ? pub('ux.js')(req, res) : res.status(401).end());
@@ -977,19 +995,30 @@ app.post('/api/account/password', ah(async (req, res) => {
   if (!(await sec.verifyPassword(String(current), u.hash, u.salt)).ok) { limiter.fail(k); return res.status(400).json({ error: 'Your current password is not right.' }); }
   if (!sec.passwordOk(next)) return res.status(400).json({ error: 'The new password needs at least 10 characters with a letter and a number.' });
   if (next === current) return res.status(400).json({ error: 'Choose a different password from the current one.' });
-  u.hash = await sec.hashPassword(next); u.salt = ''; u.mustChange = false; limiter.clear(k);
+  u.hash = await sec.hashPassword(next); u.salt = ''; u.mustChange = false; store.run('DELETE FROM invites WHERE email=?', u.email); limiter.clear(k);
   revokeSessions(u.email, sessKey(req)); revokeTrust(u.email); store.run('DELETE FROM login_codes WHERE email=?', u.email);
   startSession(req, res, u.email); logEvent({ type: 'password_changed', email: u.email, ip: clientIp(req) });
   securityAlert('password_changed', `Password changed for ${u.email}`, `The password for ${u.email} was changed (from ${clientIp(req)}). Other sessions and remembered browsers were signed out.`, [u.email]); res.json({ ok: true });
 }));
 // ---------- team and access control ----------
-app.get('/api/team', requireRole('admin'), (req, res) => res.json(cfg.users.map(u => ({ name:u.name, email:u.email, role:u.role || 'viewer', totpOn:!!u.totpOn, createdAt:u.createdAt || null }))));
+app.get('/api/team', requireRole('admin'), (req, res) => res.json(cfg.users.map(u => ({ invite: (x => x ? (x.exp > Date.now() ? 'pending' : 'expired') : undefined)(store.get('SELECT exp FROM invites WHERE email=?', u.email)), name:u.name, email:u.email, role:u.role || 'viewer', totpOn:!!u.totpOn, createdAt:u.createdAt || null }))));
 app.post('/api/team', requireRole('admin'), ah(async (req, res) => {
   const b=req.body||{}, name=String(b.name||'').trim(), email=String(b.email||'').trim().toLowerCase(), password=String(b.password||'');
-  if (!name || !isEmail(email) || !sec.passwordOk(password) || !ROLES.includes(b.role)) return res.status(400).json({error:'Enter a name, valid email, 10+ character password (letter and number), and valid role.'});
+  if (!name || !isEmail(email) || (password && !sec.passwordOk(password)) || !ROLES.includes(b.role)) return res.status(400).json({error:'Enter a name, valid email and valid role. A password, if given, needs 10+ characters with a letter and a number.'});
+  if (!password && !emailReady(cfgs())) return res.status(400).json({error:'Set up email in Alert settings to send invitations, or enter an initial password.'});
   if (cfg.users.some(u=>u.email===email)) return res.status(409).json({error:'That email already has an account.'});
-  cfg.users.push({name:name.slice(0,80),email,salt:'',hash:await sec.hashPassword(password),role:b.role,createdAt:Date.now(),mustChange:true});
-  saveCfg(); logEvent({type:'team_member_added',email,role:b.role,by:who(req)}); res.json({ok:true});
+  cfg.users.push({name:name.slice(0,80),email,salt:'',hash:await sec.hashPassword(password || require('crypto').randomBytes(32).toString('hex')),role:b.role,createdAt:Date.now(),mustChange:true});
+  store.run('DELETE FROM invites WHERE email=?', email); saveCfg(); logEvent({type:'team_member_added',email,role:b.role,by:who(req)});
+  if (password) return res.json({ok:true});
+  try { await sendInvite(req, cfg.users.find(u => u.email === email)); res.json({ ok: true, invited: true }); }
+  catch (e) { console.error('invite email failed:', e.message); res.json({ ok: true, invited: false, warning: 'The account was created, but the invitation email could not be sent. Check Alert settings, then press Resend invite.' }); }
+}));
+app.post('/api/team/:email/invite', requireRole('admin'), ah(async (req, res) => {
+  const u = cfg.users.find(x => x.email === decodeURIComponent(req.params.email).toLowerCase()); if (!u) return res.status(404).json({ error: 'User not found.' });
+  if (!u.mustChange) return res.status(400).json({ error: 'This person has already set a password.' });
+  if (!emailReady(cfgs())) return res.status(400).json({ error: 'Set up email in Alert settings first.' });
+  try { await sendInvite(req, u); } catch (e) { console.error('invite email failed:', e.message); return res.status(502).json({ error: 'The email could not be sent. Check Alert settings.' }); }
+  logEvent({ type: 'invite_sent', email: u.email, by: who(req) }); res.json({ ok: true });
 }));
 app.put('/api/team/:email', requireRole('admin'), (req,res)=>{
   const email=decodeURIComponent(req.params.email).toLowerCase(), u=cfg.users.find(x=>x.email===email), role=req.body?.role;
@@ -1002,6 +1031,7 @@ app.put('/api/team/:email', requireRole('admin'), (req,res)=>{
 app.delete('/api/team/:email', requireRole('admin'), (req,res)=>{
   const email=decodeURIComponent(req.params.email).toLowerCase(); if(email===who(req)) return res.status(400).json({error:'You cannot remove your own account.'});
   const u=cfg.users.find(x=>x.email===email); if(!u) return res.status(404).end();
+  store.run('DELETE FROM invites WHERE email=?', email);
   if(u.role==='admin' && cfg.users.filter(x=>x.role==='admin').length===1) return res.status(400).json({error:'At least one admin account must remain.'});
   cfg.users=cfg.users.filter(x=>x!==u); revokeSessions(email); saveCfg(); logEvent({type:'team_member_removed',email,by:who(req)}); res.end();
 });
@@ -1021,7 +1051,7 @@ const okResolver = x => net.isIP(x) || /^(\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:]+\
 const parseWarn = v => { const d = list(v).map(Number); return d.length > 8 || d.some(n => !Number.isInteger(n) || n < 1 || n > 365) ? null : d; };
 const openIncidentOf = id => incidents.find(i => i.mid === id && !i.end);
 const view = (m, full) => { const s = ensure(m), inc = s.status === 'down' ? openIncidentOf(m.id) : null;
-  return { ...m, incident: inc ? { id: inc.id, ackBy: inc.ackBy || null, ackAt: inc.ackAt || null } : null, status: s.status, since: s.since, fails: s.fails, lastCheck: s.lastCheck, lastMs: s.lastMs, lastErr: s.lastErr, info: s.info, lastChange: s.lastChange, ssl: s.ssl?.info, domain: s.domain?.info, issue: s.issue, held: HOLD.has(m.id) ? { since: HOLD.get(m.id).since, maxMin: Math.round(HOLD_MS / 60000) } : undefined, rg: regionSummary(m), attack: AS.get(m.id)?.state === 'suspected' ? { since: AS.get(m.id).since, layer: AS.get(m.id).layer } : undefined, history: s.history.slice(full ? -300 : -40),
+  return { ...m, incident: inc ? { id: inc.id, ackBy: inc.ackBy || null, ackAt: inc.ackAt || null } : null, status: s.status, since: s.since, fails: s.fails, lastCheck: s.lastCheck, lastMs: s.lastMs, lastErr: s.lastErr, info: s.info, lastChange: s.lastChange, ssl: s.ssl?.info, domain: s.domain?.info, dns: s.dns?.baseline && { records: s.dns.baseline, lastChange: s.dns.lastChange }, issue: s.issue, held: HOLD.has(m.id) ? { since: HOLD.get(m.id).since, maxMin: Math.round(HOLD_MS / 60000) } : undefined, rg: regionSummary(m), attack: AS.get(m.id)?.state === 'suspected' ? { since: AS.get(m.id).since, layer: AS.get(m.id).layer } : undefined, history: s.history.slice(full ? -300 : -40),
     u24: pct(s.hourly, 24, hk, 36e5), u7: pct(s.daily, 7, dk, 864e5), u30: pct(s.daily, 30, dk, 864e5), u365: pct(s.daily, 365, dk, 864e5) }; };
 const find = req => cfg.monitors.find(x => x.id === req.params.id);
 app.get('/api/monitors', (req, res) => res.json(cfg.monitors.map(m => view(m))));
@@ -1032,7 +1062,7 @@ app.post('/api/team/:email/reset-password', requireRole('admin'), ah(async (req,
   const u = cfg.users.find(x => x.email === decodeURIComponent(req.params.email).toLowerCase()), pw = String(req.body?.password || '');
   if (!u) return res.status(404).json({ error: 'User not found.' });
   if (!sec.passwordOk(pw)) return res.status(400).json({ error: 'The password needs at least 10 characters with a letter and a number.' });
-  u.hash = await sec.hashPassword(pw); u.salt = ''; u.mustChange = u.email !== who(req);
+  u.hash = await sec.hashPassword(pw); u.salt = ''; u.mustChange = u.email !== who(req); store.run('DELETE FROM invites WHERE email=?', u.email);
   if (u.email !== who(req)) { revokeSessions(u.email); revokeTrust(u.email); }
   saveCfg(); logEvent({ type: 'password_reset', email: u.email, by: who(req) });
   securityAlert('password_changed', `Password reset for ${u.email}`, `An administrator (${who(req)}) reset the password for ${u.email}. Their sessions and remembered browsers were signed out.`, [u.email]); res.json({ ok: true });
@@ -1233,15 +1263,12 @@ async function readFields(b, type) { // what a monitor's settings must look like
   const extra = {};
   if (type === 'http') { if (b.keyword) extra.keyword = String(b.keyword).slice(0, 120); const ex = list(b.expect).map(Number); if (ex.length && ex.every(n => n >= 100 && n < 600)) extra.expect = ex.join(', '); }
   if ([1, 2, 3, 4, 5].includes(Number(b.confirm))) extra.confirm = Number(b.confirm);
-  if (type === 'dns') { if (!DNS_TYPES.includes(b.record)) return { error: 'Choose which DNS record to watch.' };
-    const rv = list(b.resolver); if (rv.length > 3 || !rv.every(okResolver)) return { error: 'The DNS server must be an IP address (up to 3, comma-separated).' };
-    if (rv.some(x => guard.checkAddress(x.replace(/^\[|\](:\d+)?$/g, '').replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, '$1')))) return { error: 'That address is not allowed: it is a cloud metadata address.' }; extra.record = b.record; extra.resolver = rv.join(', '); }
   if (type === 'http' || type === 'tcp') { const wd = parseWarn(b.warn); if (!wd) return { error: 'Warning days must be whole numbers from 1 to 365 (up to 8).' }; extra.warn = wd.join(', '); }
   return { target, port: type === 'tcp' ? Number(b.port) : null, email: list(b.email).join(', '), extra };
 }
 app.post('/api/monitors', ah(async (req, res) => {
   const b = req.body || {}, interval = INTERVALS.includes(Number(b.interval)) ? Number(b.interval) : 300;
-  if (!checkers[b.type] || b.type === 'ssl' || b.type === 'domain' || !String(b.name || '').trim()) return res.status(400).json({ error: 'Enter a name and choose a type.' });
+  if (!checkers[b.type] || b.type === 'ssl' || b.type === 'domain' || b.type === 'dns' || !String(b.name || '').trim()) return res.status(400).json({ error: 'Enter a name and choose a type.' });
   const f = await readFields(b, b.type); if (f.error) return res.status(400).json({ error: f.error });
   const extra = f.extra; if (['http', 'tcp'].includes(b.type) && Array.isArray(b.regions)) extra.regions = cleanRegions(b.regions);
   const m = { id: Date.now().toString(36) + crypto.randomBytes(2).toString('hex'), name: String(b.name).trim().slice(0, 80), type: b.type, target: f.target,
@@ -1257,7 +1284,7 @@ app.put('/api/monitors/:id', ah(async (req, res) => {
     for (const k of ['keyword', 'expect', 'confirm', 'record', 'resolver', 'warn', 'strict']) delete m[k];
     Object.assign(m, { name: String(b.name).trim().slice(0, 80), target: f.target, port: f.port, email: f.email, ...f.extra });
     if (INTERVALS.includes(Number(b.interval))) m.interval = Number(b.interval);
-    if (moved) { const st = ensure(m); st.fails = 0; st.baseline = undefined; st.info = undefined; st.ssl = st.domain = st.issue = undefined; st.issueN = 0; HOLD.delete(m.id); PUBT.clear(); } // a new address starts with a clean slate
+    if (moved) { const st = ensure(m); st.fails = 0; st.baseline = undefined; st.info = undefined; st.ssl = st.domain = st.dns = st.issue = undefined; st.issueN = 0; HOLD.delete(m.id); PUBT.clear(); } // a new address starts with a clean slate
     saveCfg(); logEvent({ type: 'monitor_edit', name: m.name, by: who(req), detail: moved ? 'address or target changed' : undefined }); if (!m.paused) run(m); return res.json(view(m));
   }
   if (INTERVALS.includes(Number(b.interval))) m.interval = Number(b.interval);
@@ -1273,7 +1300,7 @@ const lastManual = new Map();
 app.post('/api/monitors/:id/check', ah(async (req, res) => { const m = find(req); if (!m) return res.status(404).end();
   if (m.paused) return res.status(400).json({ error: 'Resume the monitor first.' });
   if (running.has(m.id) || Date.now() - (lastManual.get(m.id) || 0) < 10000) return res.status(429).json({ error: 'A check ran a moment ago. Try again in a few seconds.' });
-  lastManual.set(m.id, Date.now()); const s = ensure(m); if (s.ssl) s.ssl.at = 0; if (s.domain?.failed) s.domain.at = 0;
+  lastManual.set(m.id, Date.now()); const s = ensure(m); if (s.ssl) s.ssl.at = 0; if (s.domain?.failed) s.domain.at = 0; if (s.dns) s.dns.at = 0;
   await run(m); res.json(view(m)); }));
 app.post('/api/monitors/:id/pause', (req, res) => { const m = find(req); if (!m) return res.status(404).end();
   m.paused = !m.paused; saveCfg(); logEvent({ type: m.paused ? 'monitor_pause' : 'monitor_resume', name: m.name, by: who(req) }); res.json(view(m)); });

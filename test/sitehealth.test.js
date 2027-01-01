@@ -41,6 +41,15 @@ test('old SSL and domain monitors are folded into website monitors at start', as
   assert.equal(m.type, 'http'); assert.equal(m.target, 'https://old.invalid');
 });
 
+test('an old DNS monitor is folded into a website monitor at start', async () => {
+  const id = await add({ name: 'Old dns', type: 'http', target: 'https://olddns.invalid' });
+  await srv.stop();
+  h.writeDb(dir + '/nexuswatch.db', "UPDATE monitors SET type='dns', target='olddns.invalid', record='NS' WHERE id=?", id);
+  srv = await h.startServer({ dir }); admin = srv.client(); await admin.login('admin@example.test');
+  const m = (await admin.get('/api/monitors')).data.find(x => x.id === id);
+  assert.equal(m.type, 'http'); assert.equal(m.record, undefined);
+});
+
 test('attack watch ignores certificate errors, two stray failures and a stopped server', () => {
   const row = (o = {}) => ({ t: 1, ok: 1, ms: 200, status: 200, ...o }), many = (n, o) => Array.from({ length: n }, () => row(o));
   const fail = err => ({ ok: 0, ms: null, status: null, err, phase: 'connect' });

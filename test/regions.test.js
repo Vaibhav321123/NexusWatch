@@ -50,7 +50,6 @@ let mon, mon2;
 test('an agent is given the website and TCP monitors it should check, and only those', async () => {
   mon = (await admin.post('/api/monitors', { name: 'Shop', type: 'tcp', target: '127.0.0.1', port: live.port })).data;
   const paused = (await admin.post('/api/monitors', { name: 'Paused', type: 'tcp', target: '127.0.0.1', port: live.port })).data; await admin.post('/api/monitors/' + paused.id + '/pause', {});
-  assert.ok((await admin.post('/api/monitors', { name: 'Records', type: 'dns', target: 'example.test', record: 'A' })).data);
   const jobs = (await agentGet(token, '/api/agent/jobs')).data;
   assert.deepEqual(jobs.jobs.map(j => j.id), [mon.id]); assert.equal(jobs.jobs[0].type, 'tcp'); assert.equal(jobs.jobs[0].port, live.port); assert.ok(jobs.jobs[0].interval >= 30);
   assert.equal((await admin.put('/api/monitors/' + mon.id, { regions: [] })).status, 200);

@@ -20,9 +20,9 @@ function chart(h){const pts=h.filter(x=>x.ms!=null);if(pts.length<2)return'<div 
  const f=h.filter(x=>!x.ok).map(x=>`<rect x="${X(x.t)-2}" y="0" width="4" height="${H}" fill="#ff5d5d" opacity=".35"/>`).join('');
  return`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="chart"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2fd37f" stop-opacity=".35"/><stop offset="1" stop-color="#2fd37f" stop-opacity="0"/></linearGradient></defs>${f}<path d="${d}L${W} ${H}L0 ${H}Z" fill="url(#g)"/><path d="${d}" fill="none" stroke="#2fd37f" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`}
 
-const KINDS=[['avail','Websites & servers'],['dns','DNS records']];
-const kindOf=m=>m.type==='dns'?'dns':'avail';
-const tyl=m=>m.type==='dns'?'DNS '+m.record:TY[m.type];
+const KINDS=[['avail','Websites & servers']];
+const kindOf=m=>'avail';
+const tyl=m=>TY[m.type];
 let kf=sessionStorage.getItem('nw-kind')||'all',inc=[];
 const warnMax=m=>Math.max(1,...String(m.warn||'30').split(/[,\s]+/).map(Number).filter(n=>n>0));
 // certificate and domain renewal of one site. Days are counted from the expiry date each time, so the countdown moves every day.
@@ -36,11 +36,12 @@ const countdown=m=>(problem(m)?`<span class="pill warn">${problem(m)}</span>`:''
 const expCol=m=>{if(!['http','tcp'].includes(m.type))return'<div class="exp"></div>';
  const line=(k,i)=>{if(!i)return'';const d=i.expires?Math.floor((i.expires-Date.now())/864e5):null;
   return `<div title="${esc(i.expires?new Date(i.expires).toLocaleDateString():i.note||'')}"><span>${k}</span><b class="${d==null?'p':{ok:'u',warn:'w',bad:'d'}[lvOf(m,d)]}">${d==null?'not available':d<0?'expired':d+(d===1?' day':' days')}</b></div>`};
- return `<div class="exp">${line('SSL',m.ssl)}${line('Domain',m.domain)}${problem(m)?`<span class="pill warn">${problem(m)}</span>`:''}</div>`};
+ const dnsLine=m.dns?`<div><span>DNS</span><b class="${recentChange(m)?'w':'u'}">${recentChange(m)?'changed':m.dns.records.length+(m.dns.records.length===1?' record':' records')}</b></div>`:'';
+ return `<div class="exp">${line('SSL',m.ssl)}${line('Domain',m.domain)}${dnsLine}${problem(m)?`<span class="pill warn">${problem(m)}</span>`:''}</div>`};
 const WHY={ETIMEDOUT:'The server did not answer in time',timeout:'The server did not answer in time',TimeoutError:'The server did not answer in time',ECONNREFUSED:'The server refused the connection',ECONNRESET:'The server dropped the connection',EHOSTUNREACH:'The server could not be reached',ENETUNREACH:'The network could not be reached',ENOTFOUND:'The name does not resolve','keyword not found':'The page loaded but the required text is missing','no reply':'No reply to ping'};
 const why=e=>{if(!e)return'No response';const h=/^HTTP (\d{3})/.exec(e);if(h)return `The server answered with ${e}${h[1]>=500?' (server error)':h[1]==404?' (page not found)':''}`;return WHY[e]?`${WHY[e]} (${e})`:e};
 const dayWord=d=>d<0?'expired':d===0?'today':d+' day'+(d===1?'':'s');
-const recentChange=m=>m.lastChange&&Date.now()-m.lastChange.t<7*864e5;
+const recentChange=m=>m.dns?.lastChange&&Date.now()-m.dns.lastChange.t<7*864e5;
 function attention(){const out=[];
  for(const m of list){if(m.paused)continue;
   if(m.status==='down')out.push({lv:3,id:m.id,t:`${m.name} is down`,s:`${tyl(m)} · ${m.lastErr||'no response'}${m.since?' · for '+dur(Date.now()-m.since):''}`});
@@ -49,7 +50,7 @@ function attention(){const out=[];
   if(m.held)out.push({lv:2,id:m.id,d:-1,t:`${m.name}: failing from here, reachable from other locations`,s:`Alert on hold up to ${m.held.maxMin} min while it is checked again`});
   if(m.rg&&m.rg.down&&m.status!=='down')out.push({lv:2,id:m.id,d:-1,t:`${m.name}: unreachable from ${m.rg.down} of ${m.rg.total} location${m.rg.total>1?'s':''}`,s:'Partial outage: up at home, down in some places'});
   if(m.attack)out.push({lv:3,id:m.id,href:'#/attack',d:-1,t:`${m.name}: pattern that fits an attack or overload`,s:`Since ${ago(m.attack.since)} · open Attack watch to see the evidence and what to do`});
-  if(m.type==='dns'&&recentChange(m))out.push({lv:1,id:m.id,t:`${m.record} records for ${m.target} changed ${ago(m.lastChange.t)}`,s:[m.lastChange.removed.length?'Removed '+m.lastChange.removed.join(', '):'',m.lastChange.added.length?'Added '+m.lastChange.added.join(', '):''].filter(Boolean).join('. ')})}
+  if(recentChange(m))out.push({lv:1,id:m.id,t:`DNS records for ${m.name} changed ${ago(m.dns.lastChange.t)}`,s:[m.dns.lastChange.removed.length?'Removed '+m.dns.lastChange.removed.join(', '):'',m.dns.lastChange.added.length?'Added '+m.dns.lastChange.added.join(', '):''].filter(Boolean).join('. ')})}
  return out.sort((a,b)=>b.lv-a.lv||(a.d??9e9)-(b.d??9e9))}
 async function home(){
  if(cur!=='home'){cur='home';V.innerHTML=`<div class="top"><div><h2>Overview</h2><div class="sub">Everything you watch, with what needs attention first</div></div><button class="btn pri" id="nb">+ New monitor</button></div>
@@ -63,11 +64,11 @@ async function home(){
  list=await (await api('/api/monitors')).json();inc=await (await api('/api/incidents')).json();
  const n=k=>list.filter(m=>k==='paused'?m.paused:!m.paused&&m.status===k).length,av=list.filter(m=>kindOf(m)==='avail'&&m.u24!=null).map(m=>m.u24),
   exps=list.filter(m=>!m.paused&&['bad','warn'].includes(expLevel(m))),nextExp=list.filter(m=>!m.paused&&expOf(m).length).sort((a,b)=>nextDays(a)-nextDays(b))[0],
-  dc=list.filter(recentChange).sort((a,b)=>b.lastChange.t-a.lastChange.t),hasDns=list.some(m=>m.type==='dns'),hasExp=list.some(m=>expOf(m).length);
+  dc=list.filter(recentChange).sort((a,b)=>b.dns.lastChange.t-a.dns.lastChange.t),hasDns=list.some(m=>m.dns),hasExp=list.some(m=>expOf(m).length);
  $('#kpis').innerHTML=`<div class="history-cell"><div class="lbl">Monitors</div><b>${list.length}</b><div class="sm"><span class="u">${n('up')} up</span> · <span class="${n('down')?'d':''}">${n('down')} down</span> · ${n('paused')} paused</div></div>
  <div class="history-cell"><div class="lbl">Uptime, last 24 hours</div><b class="${av.length?'u':'p'}">${av.length?(av.reduce((a,b)=>a+b,0)/av.length).toFixed(2)+'%':'–'}</b><div class="sm">${(k=>k+' incident'+(k===1?'':'s'))(inc.filter(i=>Date.now()-i.start<864e5).length)} · ${inc.filter(i=>!i.end).length} ongoing</div></div>
  <div class="history-cell"><div class="lbl">Expiring soon</div><b class="${exps.some(m=>expLevel(m)==='bad')?'d':exps.length?'w':hasExp?'u':'p'}">${hasExp?exps.length:'–'}</b><div class="sm">${!hasExp?'No certificates or domains watched':nextExp?`Next: ${esc(nextExp.name)}, ${dayWord(nextDays(nextExp))}`:'Waiting for the first check'}</div></div>
- <div class="history-cell"><div class="lbl">DNS changes, 7 days</div><b class="${dc.length?'w':hasDns?'u':'p'}">${hasDns?dc.length:'–'}</b><div class="sm">${!hasDns?'No DNS records watched':dc.length?`Latest: ${esc(dc[0].record)} for ${esc(dc[0].target)}, ${ago(dc[0].lastChange.t)}`:'No changes'}</div></div>`;
+ <div class="history-cell"><div class="lbl">DNS changes, 7 days</div><b class="${dc.length?'w':hasDns?'u':'p'}">${hasDns?dc.length:'–'}</b><div class="sm">${!hasDns?'No DNS records watched':dc.length?`Latest: ${esc(dc[0].name)}, ${ago(dc[0].dns.lastChange.t)}`:'No changes'}</div></div>`;
  const a=attention();
  let min=false;try{min=localStorage.getItem('nw-attn-min')==='1'}catch{}
  $('#attn').onclick=e=>{if(!e.target.closest('#attnmin'))return;try{localStorage.setItem('nw-attn-min',min?'0':'1')}catch{}home()};
@@ -77,7 +78,7 @@ async function home(){
 function rowHtml(m){const k=kindOf(m),lv=expLevel(m);let st=m.paused?'':m.status;if(!m.paused&&m.status!=='down'){if(lv==='bad')st='bad';else if(lv==='warn'||problem(m))st='warn'}
  let mid,right;
  if(k==='avail'){mid=`<div class="bars">${bars(m.history)}</div>`;right=`<div><b class="${cls(m)}">${P(m.u24)}</b><div class="sub">24h</div><div class="sub">365d ${P(m.u365)}</div></div>`}
- else if(k==='dns'){const r=m.info?.records,c=recentChange(m);mid=`<div class="mid sub">${r?(r.length+' record'+(r.length===1?'':'s')+': '+esc(r.slice(0,2).join(', ')||'none')+(r.length>2?' …':'')):'Checking…'}</div>`;right=`<div>${c?`<span class="pill warn">Changed</span><div class="sub">${ago(m.lastChange.t)}</div>`:`<span class="pill ok">No change</span>`}</div>`}
+
  return `<div class="row ${st}" data-id="${m.id}"><span class="dot"></span><div><div class="nm">${esc(m.name)}</div><div class="sub">${tyl(m)} · ${tgt(m)}</div></div>${expCol(m)}<div class="iv sub">${IV[m.interval]||''}</div>${mid}${right}</div>`}
 function paintChips(){const cnt=k=>list.filter(m=>kindOf(m)===k).length;
  $('#chips').innerHTML=[['all','All',list.length],...KINDS.map(([k,l])=>[k,l,cnt(k)])].filter(([k,,c])=>k==='all'||c>0).map(([k,l,c])=>`<button class="chip ${kf===k?'on':''}" data-k="${k}">${l}<span>${c}</span></button>`).join('')}
@@ -93,9 +94,9 @@ function paint(){paintChips();
 const IVOPT={avail:[[30,'Every 30 seconds'],[60,'Every 1 minute'],[300,'Every 5 minutes'],[600,'Every 10 minutes'],[1800,'Every 30 minutes'],[3600,'Every 1 hour']],
  ssl:[[900,'Every 15 minutes'],[3600,'Every hour'],[21600,'Every 6 hours'],[86400,'Every 24 hours']],domain:[[21600,'Every 6 hours'],[86400,'Every 24 hours']],dns:[[300,'Every 5 minutes'],[600,'Every 10 minutes'],[1800,'Every 30 minutes'],[3600,'Every hour'],[21600,'Every 6 hours']]};
 const TYPEUI={http:{tl:'URL',ph:'https://example.com',iv:'avail',d:300},tcp:{tl:'Hostname or IP',ph:'10.0.0.5',iv:'avail',d:300},ping:{tl:'Hostname or IP',ph:'192.168.1.1',iv:'avail',d:300},
- dns:{tl:'Domain name',ph:'company.com',iv:'dns',d:600}};
+};
 function setType(){const t=$('#type').value,u=TYPEUI[t];$('#tl').textContent=u.tl;$('#target').placeholder=u.ph;$('#pw').hidden=t!=='tcp';$('#pw input').required=t==='tcp';
- $('#dnsf').hidden=t!=='dns';$('#httpf').hidden=t!=='http';$('#warnf').hidden=!(t==='http'||t==='tcp');
+ $('#httpf').hidden=t!=='http';$('#warnf').hidden=!(t==='http'||t==='tcp');
  $('#ivsel').innerHTML=IVOPT[u.iv].map(([v,l])=>`<option value="${v}" ${v===u.d?'selected':''}>${l}</option>`).join('')}
 const RANGES=[['recent','Latest checks'],['1','24 hours'],['7','7 days'],['30','30 days'],['365','1 year']];
 let dRange=sessionStorage.getItem('nw-detail-range')||'recent';
@@ -108,14 +109,11 @@ function expirySection(m,ssl){const i=(ssl?m.ssl:m.domain)||{},d=i.expires?Math.
  <div class="card"><div class="lbl">${ssl?'Trusted by this machine':'Warnings sent at'}</div><div class="big ${ssl?(i.trusted?'u':'p'):''}" style="${ssl?'':'font-size:18px'}">${ssl?(i.trusted?'Yes':'No'):esc((m.warn||'30, 15, 7, 3, 1')+' days')}</div><div class="sm">${ssl?esc(i.trustError||(i.trusted?'Certificate chain is valid':'')):'before the expiry date'}</div></div></div>
  ${ssl?`<div class="sm" style="margin:-4px 2px 14px">Warnings are sent ${esc((m.warn||'30, 15, 7, 3, 1'))} days before the certificate expires, once for each step.</div>`:''}
  ${ssl&&i.expires?`<div class="card" style="margin-bottom:14px"><div class="lbl">Certificate details</div><div class="sm" style="margin:6px 0 10px">Valid ${i.validFrom?'from '+new Date(i.validFrom).toLocaleDateString()+' ':''}until ${new Date(i.expires).toLocaleDateString()}</div><div class="lbl">Covers these names</div><div style="margin:6px 0 8px">${(i.sans||[]).map(x=>`<span class="rec">${esc(x)}</span>`).join('')||'<span class="sm">No alternative names listed</span>'}</div><div class="lbl">SHA-256 fingerprint</div><div class="rec" style="margin-top:6px">${esc(i.fingerprint||'–')}</div></div>`:''}`}
-function expirySections(m){if(!['http','tcp'].includes(m.type))return'';const ch=(m.changes||[]).filter(e=>e.type!=='dns_change');
+function expirySections(m){if(!['http','tcp'].includes(m.type))return'';const ch=(m.changes||[]).filter(e=>!e.type.startsWith('dns_'));
  return (m.ssl?expirySection(m,true):'')+(m.domain?expirySection(m,false):'')+`<div class="card list" style="margin-bottom:14px"><div style="padding:14px 18px 0"><b>Renewal alert history</b></div><table><tr><th>Time</th><th>Type</th><th>Details</th></tr>${chRows(ch)||'<tr><td colspan="3" class="empty">No expiry alerts so far.</td></tr>'}</table></div>`}
-function dnsSections(m){const i=m.info||{},rec=i.records,ch=(m.changes||[]).filter(e=>e.type==='dns_change');
- return `<div class="grid g3"><div class="card"><div class="lbl">Watching</div><div class="big" style="font-size:20px">${esc(m.record)} records</div><div class="sm">${esc(m.target)}${m.resolver?' via '+esc(m.resolver):''}</div></div>
- <div class="card"><div class="lbl">Records now</div><div class="big">${rec?rec.length:'–'}</div><div class="sm">${esc(i.note||'')||'&nbsp;'}</div></div>
- <div class="card"><div class="lbl">Last change</div><div class="big ${m.lastChange?'w':'u'}" style="font-size:20px">${m.lastChange?ago(m.lastChange.t):'No changes'}</div><div class="sm">${m.lastChange?new Date(m.lastChange.t).toLocaleString():'Since monitoring began'}</div></div></div>
- <div class="card" style="margin-bottom:14px"><div class="lbl">Current ${esc(m.record)} records</div><div style="margin-top:6px">${rec&&rec.length?rec.map(x=>`<span class="rec">${esc(x)}</span>`).join(''):`<div class="sm">${rec?'No records are published.':'Waiting for the first lookup.'}</div>`}</div><div class="sm">An alert is sent when this list changes. Name server changes can take up to the record's cache time (often hours) to show.</div></div>
- <div class="card list" style="margin-bottom:14px"><div style="padding:14px 18px 0"><b>Change history</b><div class="sm">Each row is one change that was detected and alerted</div></div><table><tr><th>Detected</th><th>Removed</th><th>Added</th></tr>${chRows(ch,true)||'<tr><td colspan="3" class="empty">No changes detected yet.</td></tr>'}</table></div>`}
+function dnsSections(m){if(!m.dns)return'';const ch=(m.changes||[]).filter(e=>e.type==='dns_change');
+ return `<div class="card" style="margin-bottom:14px"><div class="lbl">DNS records</div>${['NS','MX','A','AAAA','TXT','CNAME'].map(t=>{const v=m.dns.records.filter(r=>r.startsWith(t+' '));return `<div style="margin-top:8px"><b>${t}</b> ${v.length?v.map(r=>`<span class="rec">${esc(r.slice(t.length+1))}</span>`).join(''):'<span class="sm">none</span>'}</div>`}).join('')}<div class="sm" style="margin-top:8px">Changes to NS, MX, TXT and CNAME send an alert. A and AAAA changes are only recorded, because CDNs rotate them often.</div></div>
+ <div class="card list" style="margin-bottom:14px"><div style="padding:14px 18px 0"><b>DNS change history</b></div><table><tr><th>Detected</th><th>Removed</th><th>Added</th></tr>${chRows(ch,true)||'<tr><td colspan="3" class="empty">No changes detected yet.</td></tr>'}</table></div>`}
 async function detail(id){
  const r=await api('/api/monitors/'+id);if(!r.ok){location.hash='#/';return}const m=await r.json(),kind=kindOf(m);
  let pts=m.history,st=null;
@@ -134,7 +132,7 @@ async function detail(id){
  <div class="card"><div class="lbl">Last check</div><div class="big">${m.lastMs!=null?m.lastMs+' ms':esc(m.lastErr||'–')}</div><div class="sm">${ago(m.lastCheck)} · every ${IV[m.interval]||m.interval+' sec'}</div></div>
  <div class="card"><div class="lbl">Alerts go to</div><div class="big" style="font-size:17px;word-break:break-all">${esc(m.email||'Default email')}</div><div class="sm">${kind==='avail'?'after 2 failed checks':'plus any chat or phone channels'}</div></div></div>
  ${!m.paused&&m.status==='down'?`<div class="card why d-why"><div class="lbl">Why it is marked down</div><b>${esc(why(m.lastErr||m.incidents.find(i=>!i.end)?.reason))}</b></div>`:!m.paused&&(m.issue||m.fails>0)?`<div class="card why"><div class="lbl">${m.issue?'Problem (not counted as downtime)':'Last check failed, waiting to confirm'}</div><b>${esc(why(m.issue?m.issue.err:m.lastErr))}</b></div>`:''}
- ${kind==='avail'?(problem(m)||expOf(m).length?`<div class="exp" style="margin-bottom:14px">${countdown(m)}</div>`:'')+avail+expirySections(m)+(typeof locCard==='function'?locCard(m):''):dnsSections(m)}
+ ${kind==='avail'?(problem(m)||expOf(m).length?`<div class="exp" style="margin-bottom:14px">${countdown(m)}</div>`:'')+avail+expirySections(m)+dnsSections(m)+(typeof locCard==='function'?locCard(m):''):''}
  <div class="card list"><div style="padding:14px 18px 0"><b>Incidents</b></div><table><tr><th>Status</th><th>Started</th><th>Duration</th><th>Reason</th></tr>${incRows(m.incidents,false)||'<tr><td colspan="4" class="empty">No incidents recorded.</td></tr>'}</table></div>`;
  if(kind==='avail'&&typeof locWire==='function')locWire(m,id);
  if(kind==='avail')$('#rng').onchange=e=>{dRange=e.target.value;sessionStorage.setItem('nw-detail-range',dRange);detail(id)};
@@ -197,9 +195,10 @@ async function reportsPage(){cur='reports';const period=sessionStorage.getItem('
 }
 async function teamPage(){cur='team'; if(!isAdmin()){V.innerHTML='<div class="card">Only administrators can manage team members.</div>';return} const r=await api('/api/team');if(!r.ok){V.innerHTML='<div class="card">Could not load team members.</div>';return}const users=await r.json();
  V.innerHTML=`<div class="top"><div><h2>Team members</h2><div class="sub">Manage accounts and permissions for this NexusWatch instance</div></div></div>
- <div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">Add a team member</h3><form id="teamAdd" class="team-form"><div><label>Name</label><input name="name" required></div><div><label>Email</label><input name="email" type="email" required></div><div><label>Initial password</label><input name="password" type="password" minlength="10" required></div><div><label>Access level</label><select name="role"><option value="viewer">View only</option><option value="editor">Edit access</option><option value="admin">Administrator</option></select></div><button class="btn pri" style="grid-column:1/-1">Create account</button></form><div class="sm" style="margin-top:8px">Share the initial password securely. The person must choose their own password the first time they sign in.</div></div>
- <div class="card list"><table><thead><tr><th>Member</th><th>Email</th><th>2FA</th><th>Access</th><th></th></tr></thead><tbody>${users.map(u=>`<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.email)}</td><td>${u.totpOn?'Enabled':'Off'}</td><td><select data-role="${esc(u.email)}" ${u.email===auth.email?'disabled':''}><option value="viewer" ${u.role==='viewer'?'selected':''}>View only</option><option value="editor" ${u.role==='editor'?'selected':''}>Edit access</option><option value="admin" ${u.role==='admin'?'selected':''}>Administrator</option></select></td><td style="white-space:nowrap">${u.email===auth.email?'<span class="sm">You</span>':`<button class="btn" data-pw="${esc(u.email)}">Reset password</button> ${u.totpOn?`<button class="btn" data-no2fa="${esc(u.email)}">Reset 2FA</button> `:''}<button class="btn dng" data-remove="${esc(u.email)}">Remove</button>`}</td></tr>`).join('')}</tbody></table></div>`;
- $('#teamAdd').onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(new FormData(e.target));const x=await api('/api/team',J(b));if(!x.ok)return alert((await x.json()).error);teamPage()};
+ <div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">Add a team member</h3><form id="teamAdd" class="team-form"><div><label>Name</label><input name="name" required></div><div><label>Email</label><input name="email" type="email" required></div><div><label>Initial password (leave blank to email an invite)</label><input name="password" type="password" minlength="10"></div><div><label>Access level</label><select name="role"><option value="viewer">View only</option><option value="editor">Edit access</option><option value="admin">Administrator</option></select></div><button class="btn pri" style="grid-column:1/-1">Create and invite</button></form><div class="sm" style="margin-top:8px">The invitation link works once, for 24 hours. If you set a password instead, share it securely.</div></div>
+ <div class="card list"><table><thead><tr><th>Member</th><th>Email</th><th>2FA</th><th>Access</th><th></th></tr></thead><tbody>${users.map(u=>`<tr><td><b>${esc(u.name)}</b>${u.invite?` <span class="pill warn">Invite ${u.invite}</span> <button class="btn sm" data-invite="${esc(u.email)}">Resend invite</button>`:''}</td><td>${esc(u.email)}</td><td>${u.totpOn?'Enabled':'Off'}</td><td><select data-role="${esc(u.email)}" ${u.email===auth.email?'disabled':''}><option value="viewer" ${u.role==='viewer'?'selected':''}>View only</option><option value="editor" ${u.role==='editor'?'selected':''}>Edit access</option><option value="admin" ${u.role==='admin'?'selected':''}>Administrator</option></select></td><td style="white-space:nowrap">${u.email===auth.email?'<span class="sm">You</span>':`<button class="btn" data-pw="${esc(u.email)}">Reset password</button> ${u.totpOn?`<button class="btn" data-no2fa="${esc(u.email)}">Reset 2FA</button> `:''}<button class="btn dng" data-remove="${esc(u.email)}">Remove</button>`}</td></tr>`).join('')}</tbody></table></div>`;
+ $('#teamAdd').onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(new FormData(e.target));const x=await api('/api/team',J(b));const y=await x.json();if(!x.ok)return alert(y.error);if(y.warning)alert(y.warning);else if(y.invited)alert('Invitation sent to '+b.email);teamPage()};
+ V.querySelectorAll('[data-invite]').forEach(el=>el.onclick=async()=>{el.disabled=true;const x=await api('/api/team/'+encodeURIComponent(el.dataset.invite)+'/invite',{method:'POST'});alert(x.ok?'Invitation sent.':(await x.json()).error);teamPage()});
  V.querySelectorAll('[data-role]').forEach(el=>el.onchange=async()=>{const x=await api('/api/team/'+encodeURIComponent(el.dataset.role),{...J({role:el.value}),method:'PUT'});if(!x.ok){alert((await x.json()).error);teamPage()}});
  V.querySelectorAll('[data-pw]').forEach(el=>el.onclick=async()=>{const p=prompt('New temporary password for '+el.dataset.pw+' (10 or more characters, a letter and a number). They must change it at their next sign-in.');if(!p)return;const x=await api('/api/team/'+encodeURIComponent(el.dataset.pw)+'/reset-password',J({password:p}));alert(x.ok?'Password reset. Share it securely.':(await x.json()).error)});
  V.querySelectorAll('[data-no2fa]').forEach(el=>el.onclick=async()=>{if(!confirm('Turn off two-step login for this person? They can set it up again after signing in.'))return;const x=await api('/api/team/'+encodeURIComponent(el.dataset.no2fa)+'/reset-2fa',{method:'POST'});if(!x.ok)alert((await x.json()).error);teamPage()});
@@ -216,7 +215,7 @@ setInterval(()=>{if(document.querySelector('dialog[open]')||location.hash==='#/t
 $('#type').onchange=setType;setType();
 function openEdit(m){const f=$('#nf'),set=(n,v)=>{const el=f.elements[n];if(el)el.value=v??''};
  f.reset();f.dataset.edit=m.id;$('#nd h3').textContent='Edit monitor';$('#type').value=m.type;$('#type').disabled=true;setType();
- set('name',m.name);set('target',m.target);set('port',m.port);set('record',m.record);set('resolver',m.resolver);set('warn',m.warn||'30, 15, 7, 3, 1');set('expect',m.expect);set('keyword',m.keyword);set('confirm',m.confirm||'');set('email',m.email);
+ set('name',m.name);set('target',m.target);set('port',m.port);set('warn',m.warn||'30, 15, 7, 3, 1');set('expect',m.expect);set('keyword',m.keyword);set('confirm',m.confirm||'');set('email',m.email);
  if([...$('#ivsel').options].some(o=>+o.value===m.interval))$('#ivsel').value=m.interval;
  $('#nf button[value=save]').textContent='Save changes';$('#nd').showModal()}
 $('#nd').addEventListener('close',()=>{const f=$('#nf');if(f.dataset.edit){delete f.dataset.edit;f.reset();$('#type').disabled=false;$('#nd h3').textContent='New monitor';$('#nf button[value=save]').textContent='Create monitor';setType()}});
